@@ -1,0 +1,58 @@
+name: Coldplay ticket watcher
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"   # toutes les 10 minutes (GitHub peut avoir quelques minutes de retard)
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "normal = verification ; test = envoie un faux message URGENT"
+        default: "normal"
+        type: choice
+        options: [normal, test]
+
+permissions:
+  contents: write   # pour sauvegarder state.json (memoire du bot)
+
+concurrency:
+  group: coldplay-watcher
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Verifier Coldplay
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TICKETMASTER_API_KEY: ${{ secrets.TICKETMASTER_API_KEY }}
+          EXTRA_WATCH_URLS: ${{ vars.EXTRA_WATCH_URLS }}
+        run: |
+          if [ "${{ github.event.inputs.mode }}" = "test" ]; then
+            python bot.py --test
+          else
+            python bot.py
+          fi
+
+      - name: Sauvegarder la memoire du bot
+        if: github.event.inputs.mode != 'test'
+        run: |
+          git config user.name "coldplay-bot"
+          git config user.email "coldplay-bot@users.noreply.github.com"
+          git add state.json
+          if ! git diff --cached --quiet; then
+            git commit -m "maj memoire du bot" -q
+            git pull --rebase -q || true
+            git push -q
+          fi
